@@ -1,0 +1,14 @@
+[SourceDB]
+host=127.0.0.1
+port=3306
+username=root
+password=
+
+[Sonstiges]
+backup_path=/mnt/MariaDB/Backups
+charset_for_dump=utf8mb4
+parameters=--add-drop-database --add-drop-table --no-tablespaces --flush-privileges --create-options
+excluded_dbs=information_schema mysql performance_schema sys
+Weekly_rotate=6
+monthly_rotate=1
+exclude_Test_DBs=True
