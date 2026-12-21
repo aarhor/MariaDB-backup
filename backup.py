@@ -41,20 +41,46 @@ def backup_mysql_database(host, port, username, password, database, parameters):
 
     print("\tCreate daily backup file")
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    backup_file = f"{backup_path}/daily/{database}/{database}_{timestamp}.sql"
 
-    # Command to create a database backup using mariadb-dump
-    dump_command = f"mariadb-dump -x -e --default-character-set={charset} --host={host} --port={port} --user={username} --password='{password}' --databases {database} {parameters} > {backup_file}"
+    dump_command = [
+        "mariadb-dump",
+        "-x",
+        "-e",
+        f"--default-character-set={charset}",
+        f"--host={host}",
+        f"--port={port}",
+        "-u",
+        f"{username}",
+        f"-p{password}",
+        "--databases",
+        f"{database}",
+    ]
+    dump_command += parameters
 
-    # Execute the mariadb-dump command
-    subprocess.run(dump_command, shell=True)
+    dump_process = subprocess.Popen(
+        dump_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
 
     zipped_output_file = f"{backup_path}/daily/{database}/{database}_{timestamp}.zip"
     filename_in_zip = f"{database}_{timestamp}.sql"
 
-    zip_file(backup_file, zipped_output_file, filename_in_zip)
+    try:
+        with zipfile.ZipFile(
+            zipped_output_file,
+            mode="w",
+            compression=zipfile.ZIP_DEFLATED,
+            allowZip64=True,
+        ) as zf:
+            with zf.open(filename_in_zip, mode="w", force_zip64=True) as zip_eintrag:
+                shutil.copyfileobj(dump_process.stdout, zip_eintrag)
 
-    os.remove(backup_file)
+        _, stderr = dump_process.communicate()
+        if dump_process.returncode != 0:
+            raise RuntimeError(f"{stderr.decode('utf-8', errors='replace')}")
+
+    except Exception as e:
+        dump_process.kill()
+        print(f"An exception occurred: {e}")
 
     rm_older_than(f"{backup_path}/daily/{database}", 7, "daily")
 
@@ -125,7 +151,7 @@ source_port = config["SourceDB"]["port"]
 source_username = config["SourceDB"]["username"]
 source_password = config["SourceDB"]["password"]
 backup_path = config["Sonstiges"]["backup_path"]
-parameters = config["Sonstiges"]["parameters"]
+parameters = config["Sonstiges"]["parameters"].split(" ")
 charset = config["Sonstiges"]["charset_for_dump"]
 excluded_dbs = config["Sonstiges"]["excluded_dbs"].split()
 exclude_test_DBs = config["Sonstiges"]["exclude_Test_DBs"]
@@ -148,13 +174,17 @@ else:
     )
 
 for db in all_databases_output:
-    try:       
+    try:
         if db in excluded_dbs and Backup_single_DB == False:
             continue
-        
-        if exclude_test_DBs and (db.endswith("_Test") or db.endswith("_test")) and Backup_single_DB == False:
+
+        if (
+            exclude_test_DBs
+            and (db.endswith("_Test") or db.endswith("_test"))
+            and Backup_single_DB == False
+        ):
             continue
-        
+
         print(f"Current DB: {db}")
         backup_mysql_database(
             source_host, source_port, source_username, source_password, db, parameters
